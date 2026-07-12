@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>卦象详情 · 易经</title>
+    <link href="https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&family=Noto+Serif+SC:wght@300;400;700&family=ZCOOL+XiaoWei&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="bg-image">
+    <div class="back-link-wrapper">
+        <a href="hexagrams.html">&larr; 返回六十四卦</a>
+    </div>
+    <div class="page-wrapper" id="app"></div>
+    <script src="js/hexagram-data.js"></script>
+    <script>
+    function getHexagramById(id) {
+        return HEXAGRAMS.find(function(h) { return h.id === parseInt(id); });
+    }
+    function renderHexagram(hex) {
+        var app = document.getElementById('app');
+        if (!hex) {
+            app.innerHTML = '<p style="text-align:center;color:var(--ink-wash);padding:4rem 0;">未找到该卦象</p>';
+            return;
+        }
+        document.title = '第' + hex.id + '卦 ' + hex.name + '卦 · 易经';
+
+        var prevId = hex.id > 1 ? hex.id - 1 : 64;
+        var nextId = hex.id < 64 ? hex.id + 1 : 1;
+        var prevHex = getHexagramById(prevId);
+        var nextHex = getHexagramById(nextId);
+
+        var linesHTML = '';
+        for (var i = 0; i < hex.lines.length; i++) {
+            var isYang = hex.lines_data[i] === 1;
+            linesHTML +=
+                '<div class="line-entry ' + (isYang ? 'yang-line' : 'yin-line') + '">' +
+                '  <div class="line-label">' + hex.lines[i].split('：')[0] + '</div>' +
+                '  <div class="line-original">' + hex.lines[i] + '</div>' +
+                '</div>';
+        }
+
+        var hexLinesHTML = '';
+        for (var i = 0; i < hex.lines_data.length; i++) {
+            hexLinesHTML += '<div class="hex-line ' + (hex.lines_data[i] === 1 ? 'yang' : 'yin') + '"></div>';
+        }
+
+        app.innerHTML =
+            '<div class="hexagram-hero">' +
+            '  <div class="unicode-symbol">' + hex.char + '</div>' +
+            '  <div class="hex-name">' + hex.name + '</div>' +
+            '  <div class="hex-full-name">' + hex.fullName + '</div>' +
+            '  <div class="hex-number">第 ' + hex.id + ' 卦</div>' +
+            '  <span class="category-tag">' + hex.category + '</span>' +
+            '  <div class="trigram-info">上卦 <span>' + hex.upperTrigram + '</span> · 下卦 <span>' + hex.lowerTrigram + '</span></div>' +
+            '  <div class="hexagram-lines">' + hexLinesHTML + '</div>' +
+            '</div>' +
+            '<div class="hexagram-detail-grid">' +
+            '    <div class="section-label">卦辞</div>' +
+            '    <div class="text-original">' + hex.judgment + '</div>' +
+            '    <hr class="ink-divider" style="margin:1.5rem 0;">' +
+            '    <div class="section-label">象辞</div>' +
+            '    <div class="text-original">' + hex.image + '</div>' +
+            '    <hr class="ink-divider" style="margin:1.5rem 0;">' +
+            '    <div class="section-label">爻辞</div>' +
+            linesHTML +
+            '    <hr class="ink-divider" style="margin:1.5rem 0;">' +
+            '    <div class="section-label">白话解读</div>' +
+            '    <div class="interpretation-text">' + hex.description + '</div>' +
+            '</div>' +
+            '<div class="bottom-nav">' +
+            '  <a href="detail.html?id=' + prevId + '">&larr; 上一卦：' + prevHex.name + '</a>' +
+            '  <a href="detail.html?id=' + nextId + '">下一卦：' + nextHex.name + ' &rarr;</a>' +
+            '</div>';
+    }
+    (function() {
+        var params = new URLSearchParams(window.location.search);
+        var id = params.get('id') || '1';
+        var hex = getHexagramById(id);
+        renderHexagram(hex);
+    })();
+    </script>
+</body>
+</html>

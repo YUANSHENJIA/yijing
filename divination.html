@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>占卜 · 易经六十四卦</title>
+    <link href="https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&family=Noto+Serif+SC:wght@300;400;700&family=ZCOOL+XiaoWei&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+    <nav class="main-nav">
+        <a href="index.html">首页</a>
+        <a href="hexagrams.html">六十四卦</a>
+        <a href="divination.html" class="active">占卜</a>
+    </nav>
+    <header class="page-header">
+        <h1>易经占卜</h1>
+    </header>
+    <main class="divination-container">
+        <p class="instruction">静心凝神，默想所问之事</p>
+        <textarea class="divination-textarea" placeholder="请描述您要预测的事情..." id="divination-input"></textarea>
+        <div class="submit-area">
+            <button class="btn-primary" id="divine-btn">起 卦</button>
+        </div>
+        <div id="result-area"></div>
+    </main>
+    <script src="js/hexagram-data.js"></script>
+    <script>
+    /* ================================================
+       占卜算法
+       ================================================ */
+    function hashString(str) {
+        var hash = 0;
+        for (var i = 0; i < str.length; i++) {
+            hash = ((hash << 5) - hash) + str.charCodeAt(i);
+            hash = hash & hash;
+        }
+        return Math.abs(hash);
+    }
+
+    function findHexagram(upperName, lowerName) {
+        return HEXAGRAMS.find(function(h) { return h.upperTrigram === upperName && h.lowerTrigram === lowerName; });
+    }
+
+    function divine(inputText) {
+        var seed = hashString(inputText + String(Date.now()));
+        var upperNum = (seed % 8) + 1;
+        var lowerNum = (((seed >> 4) % 8) + 1);
+        var upperName = TRIGRAM_BY_NUMBER[upperNum];
+        var lowerName = TRIGRAM_BY_NUMBER[lowerNum];
+        var hexagram = findHexagram(upperName, lowerName);
+        if (!hexagram) {
+            var upperPattern = TRIGRAMS[upperName];
+            var lowerPattern = TRIGRAMS[lowerName];
+            var fullPattern = lowerPattern.concat(upperPattern);
+            hexagram = HEXAGRAMS.find(function(h) {
+                return h.lines_data[0]===fullPattern[0] && h.lines_data[1]===fullPattern[1] && h.lines_data[2]===fullPattern[2] &&
+                       h.lines_data[3]===fullPattern[3] && h.lines_data[4]===fullPattern[4] && h.lines_data[5]===fullPattern[5];
+            });
+        }
+        if (!hexagram) hexagram = HEXAGRAMS[0];
+        var changingLinePos = (Math.abs(seed >> 8) % 6) + 1;
+        return { hexagram: hexagram, changingLinePos: changingLinePos };
+    }
+
+    /* ================================================
+       解卦系统 — 根据卦象 + 变爻 + 用户问题 生成详细解读
+       ================================================ */
+
+    // 关键词分类
+    var CATEGORY_KEYWORDS = {
+        career:  ['事业','工作','职场','升职','跳槽','创业','经商','生意','财运','赚钱','收入','投资','项目','面试','转行','上司','同事','业绩','公司','经商','商业','生意','企业','管理','领导'],
+        love:    ['感情','爱情','恋爱','婚姻','结婚','离婚','相亲','对象','男友','女友','老公','老婆','伴侣','感情','姻缘','桃花','暗恋','表白','复合','分手','家庭','夫妻'],
+        health:  ['健康','身体','疾病','手术','病情','养生','寿命','怀孕','生子','生育','体检'],
+        study:   ['考试','学业','学习','读书','升学','高考','考研','考公','成绩','论文','毕业','留学','培训','技能'],
+        decision:['选择','决定','纠结','去不去','要不要','能否','能不能','是否','该不该','应该','怎么办','如何','前途','方向','机会','时机'],
+        general: ['运势','运气','命运','未来','吉凶','前程','平安','顺利','麻烦','困难','阻碍','危机','变故']
+    };
+
+    // 卦象吉凶等级 (1-5, 5=大吉)
+    var FORTUNE_MAP = {
+        1:5, 2:4, 3:2, 4:3, 5:4, 6:2, 7:3, 8:4, 9:3, 10:3,
+        11:5, 12:1, 13:4, 14:5, 15:5, 16:3, 17:4, 18:3, 19:4, 20:3,
+        21:3, 22:4, 23:1, 24:5, 25:4, 26:5, 27:3, 28:3, 29:2, 30:4,
+        31:4, 32:4, 33:3, 34:4, 35:4, 36:2, 37:4, 38:2, 39:2, 40:4,
+        41:4, 42:5, 43:3, 44:2, 45:4, 46:5, 47:2, 48:4, 49:4, 50:5,
+        51:3, 52:3, 53:4, 54:2, 55:4, 56:3, 57:3, 58:4, 59:3, 60:3,
+        61:5, 62:2, 63:3, 64:2
+    };
+
+    // 卦象核心含义扩展（解卦用）
+    var HEX_MEANINGS = {
+        1:  {core:'至刚至健，天道运行不息', advice:'应当刚健果断，积极主动，以自强不息的精神面对挑战。当前时机有利于开创和进取，但需注意盛极而衰的道理，凡事不可过度。', timing:'当下正是奋发有为之时，宜果断行动。'},
+        2:  {core:'至柔至顺，大地承载万物', advice:'宜柔顺谦和，以厚德容人之量行事。不宜争强好胜，应退而修身养德，以耐心和包容换取最终的成就。', timing:'需要耐心等待，不宜急进，以柔克刚。'},
+        3:  {core:'万物初生，艰难中蕴含生机', advice:'万事开头难，但困难是暂时的。应当坚定信念，循序渐进，不可冒进。正是打基础的时候，积累是当前最重要的任务。', timing:'当前处于起步阶段，尚需时日方能见成效。'},
+        4:  {core:'蒙昧初开，需要启发和引导', advice:'当前形势不够明朗，应当虚心求教，多听他人意见。不宜自作聪明，以谦逊的态度学习领悟，方能在迷茫中找到方向。', timing:'时机尚未成熟，需要先学习和准备。'},
+        5:  {core:'需要等待时机，养精蓄锐', advice:'耐心等待是上策。当前条件尚不具备，强行行动反而不利。应利用这段时间充实自己，待时机一到，自然水到渠成。', timing:'不宜急于求成，需等待合适的时机。'},
+        6:  {core:'争讼之象，凡事以和为贵', advice:'当前容易产生争执和分歧，应当冷静理性处理。能和解则和解，能退让则退让。诉讼争辩恐两败俱伤，宽容大度方为上策。', timing:'近期不宜做重大决策，应先化解矛盾。'},
+        7:  {core:'统率之象，需要纪律和正义', advice:'若身处领导地位，应以德服人、以正治事。纪律严明、赏罚公正是成功的关键。个人而言，应当严于律己，团结协作。', timing:'需要理清秩序后方可行动。'},
+        8:  {core:'亲比团结，以诚待人', advice:'当前适合寻求合作和联盟。以真诚之心待人，必有贵人相助。但需辨别良莠，亲近正直之人，远离小人。', timing:'是结交贵人、寻求合作的好时机。'},
+        9:  {core:'蓄养渐进，以柔蓄刚', advice:'力量尚在积累之中，不宜急功近利。应当做好眼前的每一件小事，持续改进，量变终将引起质变。保持谦逊，稳步前行。', timing:'还需一段积累期，不可操之过急。'},
+        10: {core:'谨慎行事，如履薄冰', advice:'当前形势需要格外小心谨慎。遵守规则、循礼而行，虽处于险境但若能审慎应对，反可化险为夷。切记不可大意。', timing:'每一步都需小心，不可冒进。'},
+        11: {core:'天地交泰，万物通达', advice:'大吉之象！阴阳调和，上下相通，正是做事的黄金时期。无论是事业、感情还是其他方面，都呈现通达之势。应当把握这难得的好时机。', timing:'当下正是最佳时机，宜积极行动。'},
+        12: {core:'天地不交，万事闭塞', advice:'当前运势低迷，诸事不顺。应当收敛锋芒，修身养德，保存实力。不宜有大的动作或投资，静待否极泰来之时。', timing:'当前不宜有所作为，应韬光养晦。'},
+        13: {core:'与人和同，团结协作', advice:'宜以公正无私之心团结他人。当前适合团队合作和社交活动，广泛结交志同道合之人，但需注意不可强求，顺其自然为好。', timing:'适合社交和合作，但需避免固执己见。'},
+        14: {core:'大有收获，富足之象', advice:'运势正旺，事业有成。但富足之时更应谦虚谨慎，多行善事。切忌骄傲自满，保持感恩之心方能长久保有这份好运。', timing:'当前运势极佳，但需居安思危。'},
+        15: {core:'谦虚有德，万事亨通', advice:'谦卦是六十四卦中最好的卦之一。保持谦虚低调的态度，反而能获得更多。不论当前境遇如何，谦逊都是通往成功的最佳策略。', timing:'保持谦逊则事事顺利，是持续发展的好时机。'},
+        16: {core:'喜悦安乐，居安思危', advice:'当前有令人欣喜的进展，但安乐之中需保持警觉。不可沉溺于眼前的舒适，应当未雨绸缪，为将来可能的变化做好准备。', timing:'享受成果的同时，要做好未来规划。'},
+        17: {core:'随顺时势，灵活变通', advice:'不宜固执己见，应当审时度势、灵活应对。顺势而为往往比逆流而上更为有效。但随顺不等于盲从，需有自己的判断。', timing:'应当灵活应变，跟随大势而为。'},
+        18: {core:'需要整饬和革新', advice:'当前存在一些积弊需要清理。应当有勇气面对问题，果断整治。无论是工作中的痼疾还是生活中的坏习惯，正是纠正的好时机。', timing:'是革除旧弊、开创新局的时机。'},
+        19: {core:'以德化人，亲临督导', advice:'若处于上位，应关心下属、以身作则。若处于下位，应虚心接受指导。当前适合教导、管理方面的工作，以德行感化他人。', timing:'适合指导他人和推动事情进展。'},
+        20: {core:'观察体悟，以道示人', advice:'当前应当多观察、多思考，不宜急于行动。通过观察他人的经验和教训，可以为自己的决策提供参考。也适合展示自己的才能。', timing:'先观察后行动，三思而后行。'},
+        21: {core:'果断决断，赏罚分明', advice:'面对障碍和纠纷，应当果断处理，不可拖延。公正严明是解决问题的关键。若涉及法律或规则事务，按章办事最为妥当。', timing:'适合处理积压的问题和纠纷。'},
+        22: {core:'文质相宜，注重内在', advice:'外在的表现固然重要，但内在的实质更为关键。当前应当注重内在修养和实质内容，不可只做表面文章。文与质应当相得益彰。', timing:'适合提升自己的内在品质和能力。'},
+        23: {core:'阴盛阳衰，不宜冒进', advice:'当前形势对你不利，应当采取守势。不宜投资、跳槽或做重大决定。保存实力、低调行事是上策，待阳气恢复再图进取。', timing:'近期运势低迷，应保守行事。'},
+        24: {core:'一阳来复，否极泰来', advice:'转机已现！最困难的时期即将过去，新的希望正在萌生。应当抓住这股回阳之气，重新振作，积极行动。回归正道是成功的关键。', timing:'转折点已到，是重新开始的好时机。'},
+        25: {core:'至诚不妄，顺应天道', advice:'应当保持真诚和正直，不可存有侥幸心理。顺应事物发展的自然规律，不刻意强求，以真实的态度面对一切，反而能获得最好的结果。', timing:'保持真诚和正直，好运会自然到来。'},
+        26: {core:'大有所蓄，厚积薄发', advice:'当前正处于积蓄和准备的阶段，所积累的学识、经验和资源将为你带来大的成就。应当继续充实自己，同时为未来的大展宏图做好准备。', timing:'继续积累，等待一飞冲天的时机。'},
+        27: {core:'谨慎言行，养正之道', advice:'当前应当注意言辞和饮食，谨言慎行。无论是在人际交往还是日常决策中，都应当节制有度，不可过度。养生修德是当前的重点。', timing:'凡事节制，不可过度。'},
+        28: {core:'非常之变，需要大才大德', advice:'当前面临非常规的局面，需要超越常人的勇气和智慧。如果能担当起这份重任，必能成就非凡。但若力有不逮，不宜逞强。', timing:'非常时期需要非常手段。'},
+        29: {core:'重重险阻，诚信可脱', advice:'当前困难重重，前路坎坷。但只要保持坚定的信念和诚信的品德，终能渡过难关。切忌轻言放弃，也忌鲁莽行事，以恒心和诚信为武器。', timing:'困难是暂时的，坚持下去终会看到希望。'},
+        30: {core:'光明附丽，柔顺中正', advice:'应当依附于光明正大之人或事。保持柔顺中正的态度，以光明磊落的方式行事。若有贵人可以依靠，事业会更加顺利。', timing:'寻找可以依托的正道力量。'},
+        31: {core:'感应相通，以诚感人', advice:'当前人际关系和谐，感情上有好的发展。无论是感情还是合作，真诚的感应是关键。以诚待人，以心换心，自然水到渠成。', timing:'是发展感情和人际关系的好时机。'},
+        32: {core:'持之以恒，久而不变', advice:'做事贵在坚持，不可半途而废。当前最重要的是保持恒心，按照既定方向持续努力。但所坚持的必须是正道，否则久则生变。', timing:'坚持就是胜利，不可轻言放弃。'},
+        33: {core:'退避隐遁，以退为进', advice:'当前形势不妙，应当明智地选择退避。这不是懦弱，而是策略性的撤退。保存实力，等待更好的时机再出手。远离小人和是非。', timing:'不宜冒进，退一步海阔天空。'},
+        34: {core:'刚强壮盛，但需循礼', advice:'力量充沛，但不可恃强凌弱。应当将力量用在正道上，以礼节约束自己。实力是基础，但如何运用实力更为重要。', timing:'力量充沛，但需有节制地使用。'},
+        35: {core:'光明上进，晋升之象', advice:'运势上升，有晋升或进展的迹象。应当继续积极进取，展示自己的才能。但晋升过程中也需保持谦逊，不可骄傲自满。', timing:'是晋升和发展的好时机。'},
+        36: {core:'光明受损，韬光养晦', advice:'当前处境不利，应当隐藏自己的光芒，低调行事。这不代表放弃，而是策略性的隐忍。在暗中积蓄力量，待到时机成熟再展现实力。', timing:'不宜出头，韬光养晦等待时机。'},
+        37: {core:'齐家之道，治家有序', advice:'家庭和团队中的秩序至关重要。应当各司其职、各尽其责。如果是家庭问题，应当以温暖和规矩并重的方式处理。', timing:'理顺关系和秩序是当前重点。'},
+        38: {core:'乖背离散，求同存异', advice:'当前容易与人产生分歧和误解。应当求同存异，包容不同的意见。强行统一反而会加剧矛盾，以理解和沟通来化解分歧。', timing:'需要耐心沟通，化解分歧。'},
+        39: {core:'前行艰难，反身修德', advice:'当前遇到较大的阻碍，前进困难。不应当怨天尤人，而应当反省自身、修养德行。困难往往是提升自己的契机。', timing:'先修自身，困难自会化解。'},
+        40: {core:'困难解除，舒缓险难', advice:'困扰你已久的难题即将得到解决。应当抓住这个解困的时机，积极行动。但解决问题后也要总结经验，避免重蹈覆辙。', timing:'困难正在消散，是行动的好时机。'},
+        41: {core:'减损以益上，有所取舍', advice:'当前需要做出一些牺牲或让步。适当的减损是为了更大的收获。无论是时间、金钱还是精力，有舍才有得。', timing:'做好取舍的抉择，有舍方有得。'},
+        42: {core:'增益助人，上行下效', advice:'好运来矣！当前适合做善事、帮助他人，善行会以意想不到的方式回报于你。同时也适合接受他人的帮助和指导。', timing:'大吉之象，适合积极行动和行善。'},
+        43: {core:'果断除弊，以刚决柔', advice:'需要果断地做出决定，消除阻碍。犹豫不决只会让问题恶化。以正义和果敢的态度面对困难，一鼓作气解决问题。', timing:'是果断决策、解决积弊的时机。'},
+        44: {core:'不期而遇，防微杜渐', advice:'可能会有意外的人或事出现。对于突如其来的机会或诱惑，应当保持清醒的判断。好事固然好，但也要警惕其中可能隐藏的问题。', timing:'对突发之事保持警觉，不可盲目。'},
+        45: {core:'众志成城，聚集力量', advice:'当前适合团结众人、聚集力量。无论是商业合作还是团队建设，只要齐心协力就能成就大事。但需确保聚集在一起的是正能量。', timing:'适合整合资源和力量。'},
+        46: {core:'积小成大，稳步上升', advice:'运势正在稳步上升，虽然不是一飞冲天，但每一步都很扎实。应当继续保持这种稳健的态势，小步快跑，积少成多。', timing:'处于上升期，稳步前进即可。'},
+        47: {core:'身处困境，坚守信念', advice:'当前确实面临困境，但困境中往往蕴含着机遇。关键是不丧失信心和信念。保持内心的坚定，困境终会过去。', timing:'困难时期，坚守信念最为重要。'},
+        48: {core:'井养不穷，利民济世', advice:'应当像井水一样不断提供价值。当前适合做有益于他人的事，同时也适合从他人那里获得帮助和滋养。保持初心，持续奉献。', timing:'是奉献和收获兼得的时期。'},
+        49: {core:'变革革新，顺天应人', advice:'当前正是变革的好时机。无论是工作方式、生活态度还是人际关系，该变的就大胆去变。顺应时代潮流和人心所向，革故鼎新。', timing:'是大胆变革、除旧布新的好时机。'},
+        50: {core:'鼎新革故，炼铸新局', advice:'大吉之象！如同铸造新鼎，正是建立新秩序、开创新局面的绝佳时机。你的才能和德行将得到认可，事业将有重大突破。', timing:'千载难逢的好时机，宜大胆作为。'},
+        51: {core:'雷声震动，临危不惧', advice:'会有突如其来的变故或震动，但不必过于惊慌。保持镇定和清醒，以平常心面对变化。震动之后往往会有新的秩序和机会出现。', timing:'可能会有突发事件，保持镇定。'},
+        52: {core:'知止而后有定，静待时机', advice:'当前应当停下来，不要急于行动。安静地思考和等待，有时候"不做"比"做"更重要。在静默中积蓄力量，等待正确的时机。', timing:'宜静不宜动，静待其时。'},
+        53: {core:'循序渐进，有条不紊', advice:'好事需要慢慢来，不可急于求成。按照步骤和计划，一步步推进。就像大雁北飞，虽慢但方向正确，终会到达目的地。', timing:'循序渐进，不可急躁。'},
+        54: {core:'行为不正，需防偏差', advice:'当前所做的事情可能存在方向上的偏差。应当反思自己的行为是否合乎正道，及时纠正偏差，以免造成不可挽回的后果。', timing:'需要重新审视方向和策略。'},
+        55: {core:'丰盛盈满，日中则昃', advice:'当前正处于鼎盛时期，一切都很丰盛。但需要警惕"日中则昃"的道理，盛极必衰。应当在丰盛之时未雨绸缪，为未来做好准备。', timing:'巅峰时期，享受但也要准备应对变化。'},
+        56: {core:'旅途在外，谨慎行事', advice:'如果正在经历变动或漂泊，应当格外谨慎。保持低调和警觉，不与陌生人深交。旅途中也可能有意外的收获，但需以安全为重。', timing:'变动较多，凡事谨慎为上。'},
+        57: {core:'柔顺谦逊，随风而入', advice:'以柔和谦逊的方式推进事务，往往能收到事半功倍的效果。如同风无孔不入，以柔克刚。但谦逊不等于软弱，内心要有主见。', timing:'以柔性和间接的方式推进为佳。'},
+        58: {core:'和悦欢喜，以和为贵', advice:'当前心情愉悦，人际关系和谐。应当珍惜这份和谐，以喜悦和感恩的心态面对一切。将这份正能量传递给周围的人，会带来更多好运。', timing:'心情和运势都不错，宜积极社交。'},
+        59: {core:'涣散离析，以正聚合', advice:'当前可能面临团队或关系的涣散。应当以正义和诚意重新凝聚人心。散了不可怕，关键是找到重新聚合的方法和力量。', timing:'需要重新凝聚力量和方向。'},
+        60: {core:'节制适度，恰到好处', advice:'凡事讲究一个"度"字。当前最重要的是把握好分寸，既不过度也不不足。适度的节制反而能带来更大的自由和成功。', timing:'注意分寸，凡事适度即可。'},
+        61: {core:'诚信感化，内在充实', advice:'以真诚和信用待人处事，你的诚信会感动他人、打开局面。内心的充实和信仰是力量的源泉，保持真诚，好运自来。', timing:'保持诚信，会有好的回报。'},
+        62: {core:'小有过越，行事谦卑', advice:'可以做一些小的调整和尝试，但不宜有大的举动。保持谦卑的态度，做力所能及的事情。大事暂且放下，小事可以推进。', timing:'只适合处理小事，大事不宜。'},
+        63: {core:'功成之象，需防终乱', advice:'事情已经基本成功，但"初吉终乱"提醒你不可掉以轻心。越是接近成功，越要谨慎。做好收尾工作，巩固已有的成果。', timing:'成功在望，但需善始善终。'},
+        64: {core:'未竟之象，还需努力', advice:'事情尚未完成，还需要继续努力。但"未济"也意味着无限的可能性。保持信心和耐心，按照正确的方向继续前进，终将完成目标。', timing:'还需时间和努力，但方向是正确的。'}
+    };
+
+    // 变爻影响（吉/凶/平/变）
+    var LINE_INFLUENCE = ['bottom_rise','steady','caution','support','peak','turning'];
+    var LINE_INFLUENCE_TEXT = {
+        bottom_rise: {label:'初爻变动：萌芽之机', effect:'新的力量正在萌发，虽然目前还微弱，但蕴含着巨大的潜力。应当用心呵护这股新力量，给予它成长的空间和时间。'},
+        steady:       {label:'二爻变动：中正之位', effect:'处于居中的位置，力量均衡稳定。这是一个适合稳扎稳打的信号，不宜有大的变动，保持当前的方向和节奏。'},
+        caution:      {label:'三爻变动：警惕过刚', effect:'位置偏下但力量过强，容易出现过度自信或冒进的情况。应当克制自己的冲动，三思而后行，避免因急躁而犯错。'},
+        support:      {label:'四爻变动：近君得助', effect:'接近核心位置，有机会得到贵人或上级的帮助。应当积极争取支持，但也要注意分寸，不可越位。'},
+        peak:         {label:'五爻变动：鼎盛之位', effect:'处于最好的位置，力量和地位都达到了顶峰。但高处不胜寒，越是鼎盛越要谦虚谨慎，切记盛极而衰的道理。'},
+        turning:      {label:'上爻变动：物极必反', effect:'已经到了极点，事物即将发生转变。这个转变可能是好的也可能是坏的，关键看你之前的行为。应当做好应对变化的准备。'}
+    };
+
+    // 识别用户问题类型
+    function detectCategory(text) {
+        var scores = {career:0, love:0, health:0, study:0, decision:0, general:0};
+        for (var cat in CATEGORY_KEYWORDS) {
+            CATEGORY_KEYWORDS[cat].forEach(function(kw) {
+                if (text.indexOf(kw) !== -1) scores[cat]++;
+            });
+        }
+        var best = 'general';
+        var maxScore = 0;
+        for (var c in scores) {
+            if (scores[c] > maxScore) { maxScore = scores[c]; best = c; }
+        }
+        return best;
+    }
+
+    var CATEGORY_NAMES = {
+        career:'事业财运', love:'感情姻缘', health:'健康身体',
+        study:'学业考试', decision:'抉择决策', general:'综合运势'
+    };
+
+    // 生成解读
+    function generateReading(hexagram, changingLinePos, userQuestion) {
+        var id = hexagram.id;
+        var fortune = FORTUNE_MAP[id] || 3;
+        var meaning = HEX_MEANINGS[id];
+        var lineIdx = changingLinePos - 1;
+        var lineInfluence = LINE_INFLUENCE[lineIdx];
+        var lineInfo = LINE_INFLUENCE_TEXT[lineInfluence];
+        var category = detectCategory(userQuestion);
+
+        // 吉凶等级
+        var fortuneClass, fortuneChar, fortuneLevel, fortuneStars;
+        if (fortune >= 5) {
+            fortuneClass = 'great'; fortuneChar = '吉'; fortuneLevel = '大吉'; fortuneStars = '\u2605\u2605\u2605\u2605\u2605';
+        } else if (fortune >= 4) {
+            fortuneClass = 'good'; fortuneChar = '吉'; fortuneLevel = '中吉'; fortuneStars = '\u2605\u2605\u2605\u2605\u2606';
+        } else if (fortune >= 3) {
+            fortuneClass = 'medium'; fortuneChar = '平'; fortuneLevel = '平'; fortuneStars = '\u2605\u2605\u2605\u2606\u2606';
+        } else {
+            fortuneClass = 'caution'; fortuneChar = '凶'; fortuneLevel = '需谨慎'; fortuneStars = '\u2605\u2605\u2606\u2606\u2606';
+        }
+
+        // 变爻可能调整吉凶
+        var lineAdjust = '';
+        if (lineInfluence === 'peak' && fortune < 4) {
+            lineAdjust = '五爻处尊位，虽卦象一般，但此爻得位，有扭转之势。';
+        } else if (lineInfluence === 'turning') {
+            lineAdjust = '上爻为终爻，物极必反之象，凡事不宜过度。';
+        } else if (lineInfluence === 'bottom_rise') {
+            lineAdjust = '初爻为动之始，新的转机正在酝酿，值得期待。';
+        }
+
+        // 针对分类的解读
+        var specificAdvice = '';
+        if (category === 'career') {
+            if (fortune >= 4) {
+                specificAdvice = '事业上当前有较好的发展机遇。' + meaning.advice + '在职场中宜展现能力，把握晋升或拓展业务的机会。合作方面也有利，适合推进重要项目。';
+            } else if (fortune >= 3) {
+                specificAdvice = '事业运势平稳，需要稳扎稳打。' + meaning.advice + '不宜做大的变动或冒险决策，保持现有工作的稳定性，同时默默提升自己的能力和价值。';
+            } else {
+                specificAdvice = '事业上当前面临一些挑战。' + meaning.advice + '不宜急于求成或贸然跳槽，应当先解决眼前的问题，积蓄力量，等待运势回升。';
+            }
+        } else if (category === 'love') {
+            if (fortune >= 4) {
+                specificAdvice = '感情运势较好，桃花旺盛。' + meaning.advice + '单身者有遇到合适对象的机会，应当多参加社交活动。有伴者感情稳定，适合进一步发展关系。';
+            } else if (fortune >= 3) {
+                specificAdvice = '感情方面需要更多的耐心和包容。' + meaning.advice + '多从对方的角度思考问题，坦诚沟通是化解矛盾的关键。不要因为一时的冲动做出决定。';
+            } else {
+                specificAdvice = '感情上可能面临一些波折。' + meaning.advice + '不宜在情绪激动时做重要决定。给彼此一些空间，冷静下来再思考感情的走向。';
+            }
+        } else if (category === 'health') {
+            if (fortune >= 4) {
+                specificAdvice = '健康状况良好，身体有自我恢复的能力。' + meaning.advice + '保持良好的作息和饮食习惯，适度运动，身体会越来越好。';
+            } else if (fortune >= 3) {
+                specificAdvice = '健康方面需要注意小的问题。' + meaning.advice + '不宜过度劳累，注意休息和调养。有不适及时就医，不可拖延。';
+            } else {
+                specificAdvice = '健康方面需要特别关注。' + meaning.advice + '应当认真对待身体发出的信号，及时检查和治疗。养生和保健是当前的重点。';
+            }
+        } else if (category === 'study') {
+            if (fortune >= 4) {
+                specificAdvice = '学业运势佳，学习效率高。' + meaning.advice + '适合集中精力攻克难题，考试运也不错。保持专注和自信，成绩会有明显提升。';
+            } else if (fortune >= 3) {
+                specificAdvice = '学业方面需要更加努力。' + meaning.advice + '打好基础是关键，不可好高骛远。遇到困难可以向老师和同学请教，不要独自苦撑。';
+            } else {
+                specificAdvice = '学习上可能遇到瓶颈。' + meaning.advice + '不要气馁，调整学习方法可能比加大努力更重要。寻找适合自己的学习节奏。';
+            }
+        } else if (category === 'decision') {
+            if (fortune >= 4) {
+                specificAdvice = '当前有利于做出重要决定。' + meaning.advice + '综合分析后可以果断行动，犹豫不决反而会错失良机。相信自己的判断。';
+            } else if (fortune >= 3) {
+                specificAdvice = '做决定前需要更全面的考虑。' + meaning.advice + '可以多听听不同的意见，但最终要相信自己的判断。不必急于做决定，多给自己一些时间。';
+            } else {
+                specificAdvice = '当前不宜做重大决定。' + meaning.advice + '信息尚不充分或时机尚未成熟，贸然决定可能带来不利后果。建议暂缓行动，等待更清晰的信号。';
+            }
+        } else {
+            specificAdvice = meaning.advice;
+        }
+
+        // 能否成功
+        var successText = '';
+        if (fortune >= 5) {
+            successText = '以此卦观之，所问之事大有可为。天时地利人和均有利的迹象，只要把握时机、积极行动，成功的可能性很高。但切记"元亨利贞"——开始亨通，但需要坚守正道方能始终。';
+        } else if (fortune >= 4) {
+            successText = '此卦显示所问之事有较大的成功希望。虽然过程中可能需要一些努力和等待，但总体趋势是向好的。保持信心，持之以恒，成功可期。';
+        } else if (fortune >= 3) {
+            successText = '此卦显示所问之事成败参半。关键在于你的态度和应对方式。若能保持谨慎、随机应变，成功的概率并不低。但若掉以轻心，则可能功亏一篑。';
+        } else {
+            successText = '此卦显示当前形势对你不太有利。但这不意味着一定失败，而是提醒你需要更加谨慎和努力。建议暂缓行动，先调整自己的状态和策略，待运势好转再图进取。';
+        }
+
+        return {
+            fortuneClass: fortuneClass,
+            fortuneChar: fortuneChar,
+            fortuneLevel: fortuneLevel,
+            fortuneStars: fortuneStars,
+            category: category,
+            categoryName: CATEGORY_NAMES[category],
+            coreMeaning: meaning.core,
+            successText: successText,
+            specificAdvice: specificAdvice,
+            lineInfluenceLabel: lineInfo.label,
+            lineInfluenceText: lineInfo.effect,
+            lineAdjust: lineAdjust,
+            timing: meaning.timing
+        };
+    }
+
+    /* ================================================
+       渲染结果
+       ================================================ */
+    function showResult(hexagram, changingLinePos, userQuestion) {
+        var reading = generateReading(hexagram, changingLinePos, userQuestion);
+        var lineIndex = changingLinePos - 1;
+        var posNames = ['初','二','三','四','五','上'];
+
+        var html = '';
+        // 用户问题
+        html += '<div class="user-question-display">所问之事：<span>' + escapeHtml(userQuestion) + '</span></div>';
+
+        // 卦象卡片
+        html += '<div class="ink-card result-card">';
+        html += '  <div class="result-symbol">' + hexagram.char + '</div>';
+        html += '  <div class="result-name-area">';
+        html += '    <div class="result-name">' + hexagram.name + '</div>';
+        html += '    <div class="result-full-name">' + hexagram.fullName + ' (' + hexagram.upperTrigram + '上' + hexagram.lowerTrigram + '下)</div>';
+        html += '  </div>';
+        html += '  <hr class="ink-divider result-divider">';
+        html += '  <div class="result-section"><div class="result-label">卦辞</div><div class="result-text">' + hexagram.judgment + '</div></div>';
+        html += '  <div class="result-section"><div class="result-label">象辞</div><div class="result-text">' + hexagram.image + '</div></div>';
+        html += '  <hr class="ink-divider result-divider">';
+        html += '  <div class="result-section changing-line-section"><div class="result-label">变爻</div><div class="result-text">第' + changingLinePos + '爻（' + posNames[lineIndex] + '爻）变动：' + hexagram.lines[lineIndex] + '</div></div>';
+
+        // ── 解卦详细解读 ──
+        html += '  <hr class="ink-divider result-divider">';
+        html += '  <div class="reading-title">解 卦</div>';
+
+        // 吉凶指示
+        html += '  <div class="reading-fortune">';
+        html += '    <div class="fortune-indicator ' + reading.fortuneClass + '">' + reading.fortuneChar + '</div>';
+        html += '    <div class="fortune-info">';
+        html += '      <div class="fortune-label">' + reading.categoryName + ' · 总体运势</div>';
+        html += '      <div class="fortune-level">' + reading.fortuneLevel + '</div>';
+        html += '      <div class="fortune-stars">' + reading.fortuneStars + '</div>';
+        html += '    </div>';
+        html += '  </div>';
+
+        // 核心含义
+        html += '  <div class="reading-block">';
+        html += '    <div class="reading-block-label">卦象核心</div>';
+        html += '    <div class="reading-block-text">' + reading.coreMeaning + '</div>';
+        html += '  </div>';
+
+        // 能否成功
+        html += '  <div class="reading-block">';
+        html += '    <div class="reading-block-label">能否成功</div>';
+        html += '    <div class="reading-block-text">' + reading.successText + '</div>';
+        html += '  </div>';
+
+        // 针对问题的具体建议
+        html += '  <div class="reading-block">';
+        html += '    <div class="reading-block-label">' + reading.categoryName + '解读</div>';
+        html += '    <div class="reading-block-text">' + reading.specificAdvice + '</div>';
+        html += '  </div>';
+
+        // 变爻影响
+        html += '  <div class="reading-block">';
+        html += '    <div class="reading-block-label">' + reading.lineInfluenceLabel + '</div>';
+        html += '    <div class="reading-block-text">' + reading.lineInfluenceText + '</div>';
+        if (reading.lineAdjust) {
+            html += '    <div class="reading-block-text" style="margin-top:0.5rem;color:var(--cinnabar);">' + reading.lineAdjust + '</div>';
+        }
+        html += '  </div>';
+
+        // 时机
+        html += '  <div class="reading-block">';
+        html += '    <div class="reading-block-label">时机把握</div>';
+        html += '    <div class="reading-block-text">' + reading.timing + '</div>';
+        html += '  </div>';
+
+        // 综合建议
+        html += '  <div class="reading-advice">';
+        html += '    <div class="reading-block-label">综合建议</div>';
+        html += '    <div class="reading-block-text">' + hexagram.description + '。' + (reading.fortuneClass === 'caution' ? '凡事以安全为重，保守行事，待运势好转再图进取。切记：忍一时风平浪静，退一步海阔天空。' : '保持积极乐观的心态，顺应天道，踏实行动，定能有所收获。') + '</div>';
+        html += '  </div>';
+
+        // 查看详情链接
+        html += '  <div class="result-link"><a href="detail.html?id=' + hexagram.id + '">查看' + hexagram.name + '卦完整释义 &rarr;</a></div>';
+
+        html += '  <div class="reset-area"><button class="btn-secondary" id="reset-btn">重新起卦</button></div>';
+        html += '</div>';
+
+        document.getElementById('result-area').innerHTML = html;
+        document.getElementById('result-area').classList.add('active');
+
+        // 墨水扩散动画
+        var overlay = document.createElement('div');
+        overlay.className = 'ink-spread-overlay';
+        document.getElementById('result-area').appendChild(overlay);
+        setTimeout(function() { overlay.remove(); }, 1200);
+
+        // 绑定重新起卦
+        document.getElementById('reset-btn').addEventListener('click', function() {
+            document.getElementById('result-area').classList.remove('active');
+            document.getElementById('result-area').innerHTML = '';
+            inputEl.value = '';
+            inputEl.focus();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        });
+
+        setTimeout(function() {
+            document.getElementById('result-area').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 400);
+    }
+
+    function escapeHtml(str) {
+        var div = document.createElement('div');
+        div.textContent = str;
+        return div.innerHTML;
+    }
+
+    /* ================================================
+       事件绑定
+       ================================================ */
+    var inputEl = document.getElementById('divination-input');
+    var divineBtn = document.getElementById('divine-btn');
+
+    divineBtn.addEventListener('click', function() {
+        var text = inputEl.value.trim();
+        if (!text) {
+            inputEl.style.borderColor = 'var(--cinnabar)';
+            inputEl.placeholder = '请先输入您要预测的事情...';
+            inputEl.focus();
+            setTimeout(function() {
+                inputEl.style.borderColor = '';
+                inputEl.placeholder = '请描述您要预测的事情...';
+            }, 2000);
+            return;
+        }
+        var result = divine(text);
+        showResult(result.hexagram, result.changingLinePos, text);
+    });
+
+    // 支持 Ctrl+Enter 起卦
+    inputEl.addEventListener('keydown', function(e) {
+        if (e.ctrlKey && e.key === 'Enter') {
+            divineBtn.click();
+        }
+    });
+    </script>
+</body>
+</html>
